@@ -1,16 +1,22 @@
 {
+  "id": "/toudiao/",
   "name": "头疗日记",
   "short_name": "头疗日记",
   "description": "每天记录顾客项目、业绩和提成",
   "lang": "zh-CN",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#f5f6f8",
   "theme_color": "#f5f6f8",
+  "prefer_related_applications": false,
+  "categories": ["productivity", "business"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
