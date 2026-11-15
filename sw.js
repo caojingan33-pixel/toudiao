@@ -1,7 +1,7 @@
 /* 头疗日记 · Service Worker
    策略：页面走“网络优先”（保证更新），静态资源走“缓存优先”（保证离线可用）。
    发版时把 VERSION 改一下，旧缓存会被清掉。 */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'toudiao-' + VERSION;
 const CORE = [
   './',
