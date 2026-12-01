@@ -106,6 +106,11 @@
   .pj:active{transform:scale(.96)}
   .pj.on{background:#111827;color:#fff}
   .pj .w{font-size:10px;opacity:.55;margin-left:4px;font-weight:500}
+  .pj.ot{position:sticky;right:0;z-index:3;background:#fff5e8;color:#b45309;border-color:#ffd8a8;
+    box-shadow:-10px 0 10px -8px rgba(17,24,39,.18)}
+  .pj.ot.on{background:#f59e0b;color:#fff;border-color:#f59e0b}
+  .pj.ot .w{opacity:.75}
+  .tagot{font-size:10px;padding:2px 6px;border-radius:6px;background:#fff1e0;color:#b45309;font-weight:600;margin-left:6px;vertical-align:2px}
 
   .seline{font-size:12px;color:var(--sub);padding:2px 2px 8px;min-height:18px}
   .seline b{color:var(--ink)}
@@ -265,6 +270,7 @@
   if(state.__migrated){ delete state.__migrated; save(); }
   var cur = todayStr();
   var sel = {};          // 选中的项目 id
+  var otSel = false;     // 本次是否加班（提成 ×2）
   var lastUndo = null;
 
   function todayStr(){ return ymd(new Date()); }
@@ -325,6 +331,17 @@
   function recordHead(r){ return r.head || 0; }
   function recordComm(r){ return r.comm || 0; }
   function recordRev(r){ return r.rev || 0; }
+  // 手工提成（做项目拿的）与业绩提成（充值按比例），旧记录自动推算
+  function recItemComm(r){
+    if(r.commItem !== undefined && r.commItem !== null) return r.commItem;
+    var s = 0; (r.items||[]).forEach(function(x){ s += (x.comm||0); });
+    return round2(s);
+  }
+  function recRevComm(r){
+    if(r.commRev !== undefined && r.commRev !== null) return r.commRev;
+    return round2(recordComm(r) - recItemComm(r));
+  }
+  function recOt(r){ return !!r.ot; }
 
   function monthKey(d){ return d.getFullYear()+'-'+((d.getMonth()+1)<10?'0':'')+(d.getMonth()+1); }
   function monthLabel(key){ var p = key.split('-'); return p[0]+'年'+parseInt(p[1],10)+'月'; }
@@ -356,8 +373,11 @@
 
   // ---------- 渲染 ----------
   function render(){
-    var list = dayList(cur), rev=0, comm=0, head=0;
-    for(var i=0;i<list.length;i++){ rev += recordRev(list[i]); comm += recordComm(list[i]); head += recordHead(list[i]); }
+    var list = dayList(cur), rev=0, comm=0, head=0, cItem=0, cRev=0;
+    for(var i=0;i<list.length;i++){
+      rev += recordRev(list[i]); comm += recordComm(list[i]); head += recordHead(list[i]);
+      cItem += recItemComm(list[i]); cRev += recRevComm(list[i]);
+    }
 
     document.getElementById('sRev').innerHTML = fmt(rev)+'<small>元</small>';
     document.getElementById('sCnt').innerHTML = headStr(head)+'<small>个</small>';
@@ -383,6 +403,7 @@
       for(var m=list.length-1;m>=0;m--){
         var r = list[m];
         var names = (r.items||[]).map(function(x){ return x.name; }).join(' + ') || '业绩充值';
+        if(recOt(r)) names += '<span class="tagot">加班×2</span>';
         var sub = [];
         if(recordHead(r) > 0) sub.push('人头 '+headStr(recordHead(r)));
         if(recordRev(r) > 0) sub.push('业绩 ¥'+fmt(recordRev(r)));
@@ -408,6 +429,7 @@
       var sup = p.name.indexOf('元') >= 0 ? '' : '<span class="w">'+p.comm+'元</span>';
       html += '<button class="pj '+(sel[p.id]?'on':'')+'" data-id="'+p.id+'">'+p.name+sup+'</button>';
     }
+    html += '<button class="pj ot '+(otSel?'on':'')+'" data-id="__ot">加班<span class="w">×2</span></button>';
     bar.innerHTML = html;
     renderSel();
   }
@@ -415,19 +437,21 @@
   function renderSel(){
     var ids = Object.keys(sel).filter(function(k){ return sel[k]; });
     var items = ids.map(projectOf).filter(Boolean);
-    var comm = 0, head = 0;
-    items.forEach(function(p){ comm += p.comm; head += p.weight; });
+    var base = 0, head = 0;
+    items.forEach(function(p){ base += p.comm; head += p.weight; });
+    var itemComm = otSel ? round2(base * 2) : base;
 
     var amt = parseFloat(document.getElementById('amount').value) || 0;
     var revComm = round2(amt * (state.settings.cardRate || 0.1));
-    var total = round2(comm + revComm);
+    var total = round2(itemComm + revComm);
 
     var line = document.getElementById('seline');
     if(!items.length && !amt){
-      line.innerHTML = '点头疗 / 肩颈… 可多选，选完点「记一笔」';
+      line.innerHTML = '点头疗 / 肩颈… 可多选，加班点最右边「加班」，选完点「记一笔」';
     }else{
       var parts = [];
       if(items.length) parts.push('<b>'+items.map(function(p){ return p.name; }).join(' + ')+'</b>');
+      if(otSel) parts.push('<b style="color:#b45309">加班 ×2</b>');
       if(amt) parts.push('业绩 <b>¥'+fmt(amt)+'</b>');
       parts.push('提成 <em>¥'+fmt(total)+'</em>');
       parts.push('人头 <b>'+headStr(head)+'</b>');
@@ -445,20 +469,23 @@
     var amt = round2(parseFloat(document.getElementById('amount').value) || 0);
     if(!items.length && !(amt > 0)){ toast('先选项目或填业绩'); return; }
 
-    var itemComm = 0, head = 0;
-    items.forEach(function(x){ itemComm += x.comm; head += x.weight; });
+    var baseItem = 0, head = 0;
+    items.forEach(function(x){ baseItem += x.comm; head += x.weight; });
+    var itemComm = otSel ? round2(baseItem * 2) : baseItem;
     var revComm = round2(amt * (state.settings.cardRate || 0.1));
     var total = round2(itemComm + revComm);
 
     var rows = items.map(function(x){
-      return '<div class="line"><span>'+x.name+'</span><span>提 '+fmt(x.comm)+' · 人头 '+headStr(x.weight)+'</span></div>';
+      var c = otSel ? round2(x.comm * 2) : x.comm;
+      var mark = otSel ? ' <span style="color:#b45309">×2</span>' : '';
+      return '<div class="line"><span>'+x.name+'</span><span>提 '+fmt(c)+mark+' · 人头 '+headStr(x.weight)+'</span></div>';
     }).join('');
     if(amt > 0){
       rows += '<div class="line"><span>业绩 ¥'+fmt(amt)+'</span><span>提 '+fmt(revComm)+'</span></div>';
     }
 
     openSheet(
-      '<div class="head">核对一下，点确认才记账</div>'+
+      '<div class="head">核对一下，点确认才记账'+(otSel?'　·　<span style="color:#b45309">加班 ×2</span>':'')+'</div>'+
       rows+
       '<div class="total"><span>合计 人头 <b>'+headStr(head)+'</b></span><span>提成 <b>¥'+fmt(total)+'</b></span></div>'+
       '<button id="okBtn" style="color:#2f6bff;font-weight:600">确认记一笔</button>'+
@@ -472,12 +499,16 @@
         items: items,
         rev: amt,
         comm: total,
+        commItem: itemComm,
+        commRev: revComm,
+        ot: otSel ? true : false,
         head: round2(head)
       };
       if(!state.days[cur]) state.days[cur] = [];
       state.days[cur].push(rec);
       save();
       sel = {};
+      otSel = false;
       document.getElementById('amount').value = '';
       closeSheet();
       render();
@@ -517,6 +548,7 @@
   document.getElementById('pjbar').addEventListener('click', function(e){
     var b = e.target.closest('.pj'); if(!b) return;
     var id = b.dataset.id;
+    if(id === '__ot'){ otSel = !otSel; renderBars(); return; }
     if(sel[id]) delete sel[id]; else sel[id] = true;
     renderBars();
   });
@@ -559,7 +591,8 @@
   var rAnchor = todayStr();
 
   function statsBetween(start, end){
-    var rev=0, comm=0, head=0, by={}, days=[];
+    var rev=0, comm=0, head=0, cItem=0, cRev=0, otCount=0, otExtra=0, otHead=0;
+    var by={}, days=[];
     for(var t=new Date(start); t<=end; t.setDate(t.getDate()+1)){
       var key = ymd(t), arr = dayList(key);
       if(!arr.length) continue;
@@ -567,6 +600,8 @@
       for(var i=0;i<arr.length;i++){
         var r = arr[i];
         dRev += recordRev(r); dComm += recordComm(r); dHead += recordHead(r);
+        cItem += recItemComm(r); cRev += recRevComm(r);
+        if(recOt(r)){ otCount++; otExtra += round2(recItemComm(r)/2); otHead += recordHead(r); }
         (r.items||[]).forEach(function(x){
           if(!by[x.name]) by[x.name] = { n:0, w:0, comm:0 };
           by[x.name].n++; by[x.name].w += x.weight; by[x.name].comm += x.comm;
@@ -575,7 +610,8 @@
       rev += dRev; comm += dComm; head += dHead;
       days.push({ key:key, rev:dRev, comm:dComm, head:dHead });
     }
-    return { rev:rev, comm:comm, head:head, by:by, days:days };
+    return { rev:rev, comm:comm, head:head, cItem:round2(cItem), cRev:round2(cRev),
+             otCount:otCount, otExtra:round2(otExtra), otHead:otHead, by:by, days:days };
   }
 
   function renderCalendar(start, s){
@@ -672,12 +708,13 @@
       renderCalendar(start, s)+
       '<div class="kpis">'+
         '<div class="kpi hero"><div class="v">'+fmt(s.rev)+'<small>元</small></div><div class="k">业绩合计</div></div>'+
-        '<div class="kpi"><div class="v">'+fmt(s.comm)+'<small>元</small></div><div class="k">提成合计</div></div>'+
+        '<div class="kpi"><div class="v">'+fmt(s.cItem)+'<small>元</small></div><div class="k">手工提成</div></div>'+
+        '<div class="kpi"><div class="v">'+fmt(s.cRev)+'<small>元</small></div><div class="k">业绩提成</div></div>'+
         '<div class="kpi"><div class="v">'+headStr(s.head)+'<small>个</small></div><div class="k">人头合计</div></div>'+
-        '<div class="kpi"><div class="v">'+fmt(Math.round(s.rev/active))+'<small>元</small></div><div class="k">日均业绩</div></div>'+
       '</div>'+
       '<div class="cmp">'+cmp+'</div>'+
-      '<div class="cmp" style="padding-top:2px">出勤 '+s.days.length+' 天 · 休息 '+restDays+' 天</div>'+
+      '<div class="cmp" style="padding-top:2px">日均业绩 ¥'+fmt(Math.round(s.rev/active))+' · 出勤 '+s.days.length+' 天 · 休息 '+restDays+' 天</div>'+
+      (s.otCount ? '<div class="cmp" style="padding-top:2px;color:#b45309">加班 '+s.otCount+' 次 · 额外提成 ¥'+fmt(s.otExtra)+' · 其中人头 '+headStr(s.otHead)+'</div>' : '')+
       '<div class="blk"><h3>项目分布</h3>'+rows+'</div>'+
       '<div class="blk"><h3>每日明细</h3>'+dayRows+'</div>';
   }
